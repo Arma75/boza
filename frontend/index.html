@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>boza</title>
+
+    <!-- CSS Stylesheet -->
+    <link rel="stylesheet" href="./amu.css">
+</head>
+<body>
+    <header>
+        <h1>boza</h1>
+        <p>당신의 아이디어, boza로 보자.</p>
+    </header>
+
+    <main>
+        <form id="planForm" style="display: flex; flex-direction: column; gap: var(--gap-root-container);">
+            <div>
+                <label>아이디어</label>
+                <textarea name="idea" name="idea" placeholder="당신의 아이디어를 입력하세요." required></textarea>
+            </div>
+
+            <div>
+                <label>GEMINI MODEL</label>
+                <select name="geminiModel" required>
+                </select>
+            </div>
+
+            <div>
+                <label>GEMINI API KEY</label>
+                <input type="text" name="apiKey" placeholder="GEMINI API KEY를 입력하세요." required/>
+            </div>
+
+            <div>
+                <label>서비스명</label>
+                <input type="text" name="serviceName" placeholder="서비스명을 입력하세요."/>
+            </div>
+
+            <div>
+                <label>소개서 톤 앤 매너</label>
+                <select name="tone">
+                </select>
+            </div>
+
+            <div>
+                <label>소개서 타겟층</label>
+                <select name="target">
+                </select>
+            </div>
+
+            <div>
+                <label>기술 스택</label>
+                <input type="text" name="techStack" placeholder="사용 기술을 입력하세요."/>
+            </div>
+
+            <div>
+                <label>브랜드 컬러</label>
+                <input type="color" name="brandColor"/>
+            </div>
+
+            <hr/>
+
+            <div>
+                <button type="submit">서비스 소개서 생성하기</button>
+            </div>
+        </form>
+    </main>
+
+    <footer>
+        <p>&copy; 2026 Boza. All rights reserved.</p>
+        <p>당신의 생각이 거대한 서사가 되는 곳, Boza와 함께하세요.</p>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            const loadFormData = () => {
+                const form = document.getElementById('planForm');
+                const savedData = JSON.parse(localStorage.getItem('boza_form_data') || '{}');
+                
+                Object.keys(savedData).forEach(key => {
+                    const input = form.elements[key];
+                    if (input) input.value = savedData[key];
+                });
+            };
+
+            const saveFormData = () => {
+                const form = document.getElementById('planForm');
+                const formData = new FormData(form);
+                const dataToSave = {};
+                
+                for (let [key, value] of formData.entries()) {
+                    if (value) {
+                        dataToSave[key] = value;
+                    }
+                }
+                localStorage.setItem('boza_form_data', JSON.stringify(dataToSave));
+            };
+
+            document.getElementById('planForm').addEventListener('input', saveFormData);
+
+            const bindDynamicOptions = async (select, url, valueKey, textKey) => {
+                try {
+                    const response = await fetch('http://localhost:8080/api/v1' + url);
+                    if (!response.ok) {
+                        throw new Error('데이터를 불러오는데 실패했습니다.');
+                    }
+                    
+                    select.innerHTML = '';
+
+                    const items = await response.json();
+                    items.data.forEach(item => {
+                        const option = document.createElement('option');
+                        option.value = item[valueKey];
+                        option.textContent = item[textKey];
+
+                        select.appendChild(option);
+                    });
+                } catch (error) {
+                    console.error('Error fetching items:', error);
+                }
+            }
+
+            const modelSelect = document.querySelector('select[name="geminiModel"]');
+            bindDynamicOptions(modelSelect, '/gemini/models', 'name', 'modelName');
+
+            const toneSelect = document.querySelector('select[name="tone"]');
+            bindDynamicOptions(toneSelect, '/introductions/tones', 'name', 'description');
+
+            const targetSelect = document.querySelector('select[name="target"]');
+            bindDynamicOptions(targetSelect, '/introductions/targets', 'name', 'description');
+
+            loadFormData();
+        });
+
+        document.getElementById('planForm').addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            const form = event.target;
+            const formData = new FormData(form);
+            const submitButton = form.querySelector('button[type="submit"]');
+            
+            const rawData = {
+                idea: formData.get('idea'),
+                serviceName: formData.get('serviceName'),
+                tone: formData.get('tone'),
+                target: formData.get('target'),
+                techStack: formData.get('techStack'),
+                brandColor: formData.get('brandColor')
+            };
+
+            const apiKey = formData.get('apiKey');
+            const model = formData.get('geminiModel');
+            const data = Object.fromEntries(
+                Object.entries(rawData).filter(([key, value]) => value && value.trim() !== "")
+            );
+
+            const url = 'http://localhost:8080/api/v1/introductions/download/' + model;
+            // const url = 'http://localhost:8080/api/v1/introductions/prompt';
+
+            const originalText = submitButton.textContent;
+            submitButton.disabled = true;
+            submitButton.textContent = '생성 중... (잠시만 기다려주세요)';
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                if (!response.ok) {
+                    throw new Error('서버 요청 실패');
+                }
+
+                const result = await response.text();
+                const blob = new Blob([result], { type: 'text/markdown' });
+                const downloadUrl = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = 'introduce.md';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+
+                alert('소개서 생성 완료!');
+            } catch (error) {
+                console.error('Error:', error);
+                alert('생성 중 오류가 발생했습니다.');
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = originalText;
+            }
+        });
+    </script>
+</body>
+</html>
